@@ -38,7 +38,8 @@
 
     header {
       background: var(--ink);
-      padding: 14px 24px 12px;
+      height: 64px;
+      padding: 0 24px;
       display: flex;
       align-items: center; /* Changed to center for button alignment */
       justify-content: space-between; /* Pushes button to the right */
@@ -47,6 +48,63 @@
       position: sticky; /* Keeps header visible while scrolling */
       top: 0;
       z-index: 2000;
+    }
+
+    /* Page body holds the side menu and the main content column */
+    .page-body {
+      display: flex;
+      flex: 1;
+    }
+
+    .side-menu {
+      width: 200px;
+      flex-shrink: 0;
+      background: var(--paper);
+      border-right: 1px solid var(--gold);
+      padding: 24px 18px;
+      position: sticky;
+      top: 64px;
+      height: calc(100vh - 64px);
+      overflow-y: auto;
+    }
+
+    .side-menu h3 {
+      font-family: 'Playfair Display', serif;
+      font-size: 0.95rem;
+      color: var(--rust);
+      margin-bottom: 14px;
+    }
+
+    .side-menu label {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.78rem;
+      letter-spacing: 0.04em;
+      color: var(--ink);
+      margin-bottom: 10px;
+      cursor: pointer;
+    }
+
+    .side-menu input[type="checkbox"] {
+      width: 14px;
+      height: 14px;
+      accent-color: var(--rust);
+      cursor: pointer;
+    }
+
+    .side-menu .menu-note {
+      font-size: 0.65rem;
+      line-height: 1.5;
+      color: var(--moss);
+      margin-top: 16px;
+    }
+
+    .main-content {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
     }
 
     .header-titles {
@@ -186,32 +244,43 @@
   <a href="#text-section" class="nav-button">Read Narrative</a>
 </header>
 
-<div class="map-container">
-  <div id="mapLagos" class="map-half">
-    <div class="city-label">Lagos, Nigeria</div>
-  </div>
-  <div id="mapSalvador" class="map-half">
-    <div class="city-label">Salvador, Brazil</div>
+<div class="page-body">
+  <aside class="side-menu">
+    <h3>Filter by Era</h3>
+    <label><input type="checkbox" id="filter1800" checked> 1800s</label>
+    <label><input type="checkbox" id="filter1900" checked> 1900s</label>
+    <div class="menu-note">Points whose date can't be placed in either century only show when both boxes are checked.</div>
+  </aside>
+
+  <div class="main-content">
+    <div class="map-container">
+      <div id="mapLagos" class="map-half">
+        <div class="city-label">Lagos, Nigeria</div>
+      </div>
+      <div id="mapSalvador" class="map-half">
+        <div class="city-label">Salvador, Brazil</div>
+      </div>
+    </div>
+
+    <section id="text-section">
+      <div class="content-wrapper">
+        <h2>Spatial Narratives of Division</h2>
+        <p>
+          The comparative study of Lagos and Salvador reveals striking parallels in how urban infrastructure
+          has been used to manage, relocate, or exclude specific populations. In Lagos, the <strong>Lagos Executive
+          Development Board (LEDB)</strong> acquired Victoria Island in 1948, solidifying it as an elite enclave
+          far removed from the mainland density.
+        </p>
+        <p>
+          In Salvador, the construction of <strong>Avenida Lafayete Coutinho</strong> in 1962 serves as a physical
+          manifestation of segregation, severing the working-class coastal community of Gamboa de Baixo from the
+          upper city center. Similarly, both cities have seen "gentrification" through international recognition—exemplified
+          by the displacement of Afro-Brazilians in <strong>Pelourinho</strong> after its UNESCO designation.
+        </p>
+      </div>
+    </section>
   </div>
 </div>
-
-<section id="text-section">
-  <div class="content-wrapper">
-    <h2>Spatial Narratives of Division</h2>
-    <p>
-      The comparative study of Lagos and Salvador reveals striking parallels in how urban infrastructure 
-      has been used to manage, relocate, or exclude specific populations. In Lagos, the <strong>Lagos Executive 
-      Development Board (LEDB)</strong> acquired Victoria Island in 1948, solidifying it as an elite enclave 
-      far removed from the mainland density.
-    </p>
-    <p>
-      In Salvador, the construction of <strong>Avenida Lafayete Coutinho</strong> in 1962 serves as a physical 
-      manifestation of segregation, severing the working-class coastal community of Gamboa de Baixo from the 
-      upper city center. Similarly, both cities have seen "gentrification" through international recognition—exemplified 
-      by the displacement of Afro-Brazilians in <strong>Pelourinho</strong> after its UNESCO designation.
-    </p>
-  </div>
-</section>
 
 <script>
   const CSV_FILE = 'IDRH Mapping project spreadsheet Dec 2026.csv';
@@ -247,6 +316,20 @@
 
   function colIndex(header, name) {
     return header.findIndex(h => h.trim().toLowerCase() === name.toLowerCase());
+  }
+
+  // Dates in the sheet are inconsistent ("1948", "late 19th century", or
+  // messy text with several years). Collect every century a date string
+  // could refer to so filtering can match on any of them.
+  function centuriesFromDate(dateStr) {
+    const centuries = new Set();
+    (dateStr.match(/\b(1[0-9]{3}|20[0-9]{2})\b/g) || []).forEach(y => {
+      centuries.add(Math.floor(parseInt(y, 10) / 100) * 100);
+    });
+    (dateStr.match(/(\d{1,2})(st|nd|rd|th)\s*century/gi) || []).forEach(m => {
+      centuries.add((parseInt(m, 10) - 1) * 100);
+    });
+    return centuries;
   }
 
   // The source spreadsheet has some rows where extra commas inside unquoted
@@ -296,7 +379,7 @@
         verbose = verbose ? `${verbose} ${extras.join(' ')}` : extras.join(' ');
       }
 
-      points.push({ lat, lng, name, date, significance, city, verbose });
+      points.push({ lat, lng, name, date, significance, city, verbose, centuries: centuriesFromDate(date) });
     });
     return points;
   }
@@ -346,7 +429,7 @@
       return;
     }
 
-    points.forEach(p => {
+    const markerEntries = points.map(p => {
       const popupHTML = `
         <div class="popup-inner">
           <div class="popup-date">${p.date}</div>
@@ -361,10 +444,34 @@
 
       const targetMap = p.city === "Lagos" ? mapLagos : mapSalvador;
 
-      L.marker([p.lat, p.lng], { icon: markerIcon })
+      const marker = L.marker([p.lat, p.lng], { icon: markerIcon })
         .bindPopup(popupHTML, { maxWidth: 320, minWidth: 260 })
         .addTo(targetMap);
+
+      return { marker, map: targetMap, centuries: p.centuries };
     });
+
+    const filter1800 = document.getElementById('filter1800');
+    const filter1900 = document.getElementById('filter1900');
+
+    function applyFilter() {
+      const show1800 = filter1800.checked;
+      const show1900 = filter1900.checked;
+      const allChecked = show1800 && show1900;
+
+      markerEntries.forEach(entry => {
+        const matches = allChecked || (
+          entry.centuries.size > 0 &&
+          ((show1800 && entry.centuries.has(1800)) || (show1900 && entry.centuries.has(1900)))
+        );
+        const isOnMap = entry.map.hasLayer(entry.marker);
+        if (matches && !isOnMap) entry.marker.addTo(entry.map);
+        else if (!matches && isOnMap) entry.map.removeLayer(entry.marker);
+      });
+    }
+
+    filter1800.addEventListener('change', applyFilter);
+    filter1900.addEventListener('change', applyFilter);
   }
 
   window.addEventListener('load', init);
