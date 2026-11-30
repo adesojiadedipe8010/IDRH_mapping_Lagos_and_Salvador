@@ -214,54 +214,160 @@
 </section>
 
 <script>
-  const points = [
-    { lat: 6.42967, lng: 3.42301, name: "Victoria Island", date: "1948", significance: "Lagos Executive Development Board acquired the area.", city: "Lagos", verbose: "The area got marked as a Government Reserved Area (GRA) in the 1920's." },
-    { lat: 6.46759, lng: 3.38749, name: "Carter Bridge", date: "1901", significance: "First bridge built to connect the island and mainland parts of Lagos.", city: "Lagos", verbose: "It was rebuilt in the 1930's." },
-    { lat: 6.44047, lng: 3.40505, name: "Oke Popo", date: "1852", significance: "This area housed the Brazilian returnees quarters.", city: "Lagos", verbose: "The Afro-Brazilian returnees got the land provided by the King Oba Ojulari." },
-    { lat: 6.48419, lng: 3.38607, name: "Ebute Metta", date: "1956", significance: "LEDB relocated people here during slum clearance of the 1950's.", city: "Lagos", verbose: "The area received people after demolitions in central Lagos." },
-    { lat: -12.98664, lng: -38.52276, name: "Gamboa de Baixo", date: "1962", significance: "Construction of Avenida Lafayete Coutinho physically separated this area from the upper city.", city: "Salvador Bahia", verbose: "A working-class coastal community facing threats of eviction for tourism projects." },
-    { lat: 6.61804, lng: 3.32025, name: "Agege", date: "Late 19th Century", significance: "Establishment of British railways led to accelerated economic development.", city: "Lagos", verbose: "Historic residential and commercial area originally settled by indigenous Awori-Yoruba." },
-    { lat: -12.97364, lng: -38.51, name: "Pelourinho", date: "1985", significance: "Became a UNESCO Heritage site.", city: "Salvador Bahia", verbose: "Gentrified in the 1990's for tourism after many Afro-Brazilians were displaced." },
-    { lat: -13.01331, lng: -38.49002, name: "Rio Vermelho", date: "Late 19th Century", significance: "Integrated into the urban space of Salvador.", city: "Salvador Bahia", verbose: "Former fishing village now known for worship of Yemanjá in Candomblé." },
-    { lat: -12.97425, lng: -38.51241, name: "Elevador Lacerda", date: "1873 / 1906", significance: "Public elevator connecting the upper and lower city.", city: "Salvador Bahia", verbose: "Both a spatial segregation marker and a connector for both sides of the city." }
-  ];
+  const CSV_FILE = 'IDRH Mapping project spreadsheet Dec 2026.csv';
 
-  const mapLagos = L.map('mapLagos').setView([6.48, 3.38], 11);
-  const mapSalvador = L.map('mapSalvador').setView([-12.97, -38.50], 12);
+  function parseCSV(text) {
+    text = text.replace(/^﻿/, ''); // strip BOM
+    const rows = [];
+    let row = [], field = '', inQuotes = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (inQuotes) {
+        if (c === '"') {
+          if (text[i + 1] === '"') { field += '"'; i++; }
+          else { inQuotes = false; }
+        } else {
+          field += c;
+        }
+      } else if (c === '"') {
+        inQuotes = true;
+      } else if (c === ',') {
+        row.push(field); field = '';
+      } else if (c === '\r') {
+        // ignore, handled by \n
+      } else if (c === '\n') {
+        row.push(field); rows.push(row); row = []; field = '';
+      } else {
+        field += c;
+      }
+    }
+    if (field !== '' || row.length) { row.push(field); rows.push(row); }
+    return rows.filter(r => r.some(v => v.trim() !== ''));
+  }
 
-  const tilesUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
-  const attribution = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+  function colIndex(header, name) {
+    return header.findIndex(h => h.trim().toLowerCase() === name.toLowerCase());
+  }
 
-  L.tileLayer(tilesUrl, { attribution, maxZoom: 19 }).addTo(mapLagos);
-  L.tileLayer(tilesUrl, { attribution, maxZoom: 19 }).addTo(mapSalvador);
+  // The source spreadsheet has some rows where extra commas inside unquoted
+  // text shift "City"/"Verbose" into the wrong column. This recovers the
+  // data by validating City against known city names and sweeping any
+  // leftover columns into Verbose, instead of trusting column position alone.
+  function rowsToPoints(rows) {
+    const header = rows[0];
+    const latI = colIndex(header, 'Latitude');
+    const lngI = colIndex(header, 'Longitude');
+    const nameI = colIndex(header, 'Name');
+    const dateI = colIndex(header, 'Date');
+    const sigI = colIndex(header, 'Significance');
+    const cityI = colIndex(header, 'City');
+    const verboseI = colIndex(header, 'Verbose');
+    const knownIdx = new Set([latI, lngI, nameI, dateI, sigI, cityI, verboseI]);
 
-  const markerIcon = L.divIcon({
-    className: '',
-    html: '<div class="custom-marker"></div>',
-    iconSize: [14, 14],
-    iconAnchor: [7, 7],
-    popupAnchor: [0, -10]
-  });
+    const points = [];
+    rows.slice(1).forEach((r, rowNum) => {
+      const lat = parseFloat(r[latI]);
+      const lng = parseFloat(r[lngI]);
+      const name = (r[nameI] || '').trim();
+      if (!name || isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+        console.warn(`Skipping CSV row ${rowNum + 2} ("${name || 'unnamed'}"): missing name or coordinates out of range.`, r);
+        return;
+      }
 
-  points.forEach(p => {
-    const popupHTML = `
-      <div class="popup-inner">
-        <div class="popup-date">${p.date}</div>
-        <div class="popup-name">${p.name}</div>
-        <div class="popup-city">${p.city}</div>
-        <hr class="popup-divider"/>
-        <div class="popup-label">Significance</div>
-        <div class="popup-text">${p.significance}</div>
-        <div class="popup-label">Notes</div>
-        <div class="popup-text">${p.verbose}</div>
-      </div>`;
+      const date = (r[dateI] || '').trim();
+      const significance = (r[sigI] || '').trim();
+      const rawCity = (r[cityI] || '').trim();
+      let verbose = (r[verboseI] || '').trim();
 
-    const targetMap = p.city === "Lagos" ? mapLagos : mapSalvador;
+      const extras = r
+        .map((v, i) => ({ i, v: (v || '').trim() }))
+        .filter(o => !knownIdx.has(o.i) && o.v)
+        .map(o => o.v);
 
-    L.marker([p.lat, p.lng], { icon: markerIcon })
-      .bindPopup(popupHTML, { maxWidth: 320, minWidth: 260 })
-      .addTo(targetMap);
-  });
+      let city;
+      if (/lagos|salvador/i.test(rawCity)) {
+        city = rawCity;
+      } else {
+        city = lat >= 0 ? 'Lagos' : 'Salvador Bahia';
+        if (rawCity) extras.unshift(rawCity);
+      }
+
+      if (extras.length) {
+        verbose = verbose ? `${verbose} ${extras.join(' ')}` : extras.join(' ');
+      }
+
+      points.push({ lat, lng, name, date, significance, city, verbose });
+    });
+    return points;
+  }
+
+  async function loadPoints() {
+    const response = await fetch(encodeURI(CSV_FILE));
+    if (!response.ok) throw new Error(`Failed to load ${CSV_FILE}: ${response.status}`);
+    return rowsToPoints(parseCSV(await response.text()));
+  }
+
+  function showLoadError(err) {
+    console.error(err);
+    document.querySelectorAll('.map-half').forEach(el => {
+      const msg = document.createElement('div');
+      msg.className = 'city-label';
+      msg.style.top = '50%';
+      msg.style.right = '50%';
+      msg.style.transform = 'translate(50%, -50%)';
+      msg.textContent = 'Could not load map data from CSV (see console). If you opened this file directly, serve it over a local web server instead.';
+      el.appendChild(msg);
+    });
+  }
+
+  async function init() {
+    const mapLagos = L.map('mapLagos').setView([6.48, 3.38], 11);
+    const mapSalvador = L.map('mapSalvador').setView([-12.97, -38.50], 12);
+
+    const tilesUrl = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
+    const attribution = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+
+    L.tileLayer(tilesUrl, { attribution, maxZoom: 19 }).addTo(mapLagos);
+    L.tileLayer(tilesUrl, { attribution, maxZoom: 19 }).addTo(mapSalvador);
+
+    const markerIcon = L.divIcon({
+      className: '',
+      html: '<div class="custom-marker"></div>',
+      iconSize: [14, 14],
+      iconAnchor: [7, 7],
+      popupAnchor: [0, -10]
+    });
+
+    let points;
+    try {
+      points = await loadPoints();
+    } catch (err) {
+      showLoadError(err);
+      return;
+    }
+
+    points.forEach(p => {
+      const popupHTML = `
+        <div class="popup-inner">
+          <div class="popup-date">${p.date}</div>
+          <div class="popup-name">${p.name}</div>
+          <div class="popup-city">${p.city}</div>
+          <hr class="popup-divider"/>
+          <div class="popup-label">Significance</div>
+          <div class="popup-text">${p.significance}</div>
+          <div class="popup-label">Notes</div>
+          <div class="popup-text">${p.verbose}</div>
+        </div>`;
+
+      const targetMap = p.city === "Lagos" ? mapLagos : mapSalvador;
+
+      L.marker([p.lat, p.lng], { icon: markerIcon })
+        .bindPopup(popupHTML, { maxWidth: 320, minWidth: 260 })
+        .addTo(targetMap);
+    });
+  }
+
+  window.addEventListener('load', init);
 </script>
 </body>
 </html>
