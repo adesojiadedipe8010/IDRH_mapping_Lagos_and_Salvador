@@ -247,9 +247,10 @@
 <div class="page-body">
   <aside class="side-menu">
     <h3>Filter by Era</h3>
+    <label><input type="checkbox" id="filter1700" checked> 1700s</label>
     <label><input type="checkbox" id="filter1800" checked> 1800s</label>
     <label><input type="checkbox" id="filter1900" checked> 1900s</label>
-    <div class="menu-note">Points whose date can't be placed in either century only show when both boxes are checked.</div>
+    <div class="menu-note">Points whose date can't be placed in any of these centuries only show when all boxes are checked.</div>
   </aside>
 
   <div class="main-content">
@@ -451,18 +452,22 @@
       return { marker, map: targetMap, centuries: p.centuries };
     });
 
+    const filter1700 = document.getElementById('filter1700');
     const filter1800 = document.getElementById('filter1800');
     const filter1900 = document.getElementById('filter1900');
 
     function applyFilter() {
+      const show1700 = filter1700.checked;
       const show1800 = filter1800.checked;
       const show1900 = filter1900.checked;
-      const allChecked = show1800 && show1900;
+      const allChecked = show1700 && show1800 && show1900;
 
       markerEntries.forEach(entry => {
         const matches = allChecked || (
           entry.centuries.size > 0 &&
-          ((show1800 && entry.centuries.has(1800)) || (show1900 && entry.centuries.has(1900)))
+          ((show1700 && entry.centuries.has(1700)) ||
+           (show1800 && entry.centuries.has(1800)) ||
+           (show1900 && entry.centuries.has(1900)))
         );
         const isOnMap = entry.map.hasLayer(entry.marker);
         if (matches && !isOnMap) entry.marker.addTo(entry.map);
@@ -470,6 +475,7 @@
       });
     }
 
+    filter1700.addEventListener('change', applyFilter);
     filter1800.addEventListener('change', applyFilter);
     filter1900.addEventListener('change', applyFilter);
   }
